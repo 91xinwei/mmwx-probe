@@ -60,6 +60,8 @@ export interface RegionTheme {
 
 export const ISO_TILE_W = 28
 export const ISO_TILE_H = 14
+export const ISO_WALL_THICKNESS = 7
+export const ISO_SLAB_H = 26
 
 export interface IsoRoomCorners {
   B: { x: number; y: number }
@@ -178,20 +180,8 @@ const CONTINENT_BASE_RANK: Record<ContinentId, number> = {
 export function getRegionGeoRank(regionCode: string): number {
   const c = regionCode.toUpperCase()
   const exactIdx = GEO_PROXIMITY_ORDER.indexOf(c)
-  if (exactIdx >= 0) return exactIdx
-  return CONTINENT_BASE_RANK[resolveContinent(c)] + 90
-}
-
-export function getContinentMacroZone(
-  continent: ContinentId
-): { key: 'apac' | 'emea_us' | 'other'; labelZh: string; labelEn: string; color: string } {
-  if (continent === 'asia' || continent === 'oceania') {
-    return { key: 'apac', labelZh: '亚太机房群', labelEn: 'APAC Cluster', color: '#fbbf24' }
-  }
-  if (continent === 'europe' || continent === 'north_america') {
-    return { key: 'emea_us', labelZh: '欧美机房群', labelEn: 'EU & NA Cluster', color: '#38bdf8' }
-  }
-  return { key: 'other', labelZh: '海外机房群', labelEn: 'Global Cluster', color: '#34d399' }
+  const base = CONTINENT_BASE_RANK[resolveContinent(c)]
+  return base + (exactIdx >= 0 ? exactIdx : GEO_PROXIMITY_ORDER.length)
 }
 
 export function resolveContinent(regionCode: string): ContinentId {
@@ -1022,8 +1012,8 @@ export function drawPixelServerRoomShell(
   const theme = getRegionTheme(regionCode)
   const p = isAllOffline ? OFFLINE_WALL : theme
   const c = getIsoRoomCorners(cx, cy, tilesLeft, tilesRight)
-  const slabH = 26
-  const wallThick = 7
+  const slabH = ISO_SLAB_H
+  const wallThick = ISO_WALL_THICKNESS
   const spanHalfW = (c.R.x - c.L.x) / 2
   const spanHalfH = (c.F.y - c.B.y) / 2
 
@@ -1466,19 +1456,45 @@ export function drawPixelCatwalkBridge(
   ctx.restore()
 }
 
-export function drawPixelServerRack(
+type PixelRack = {
+  wx: number
+  wy: number
+  wallSide: 'left' | 'right'
+  status: 'healthy' | 'fast' | 'overload' | 'offline'
+  loadPct: number
+  serverIndex: number
+}
+
+export function drawPixelServerRacks(
   ctx: CanvasRenderingContext2D,
-  opts: {
-    wx: number
-    wy: number
-    wallSide: 'left' | 'right'
-    status: 'healthy' | 'fast' | 'overload' | 'offline'
-    loadPct: number
-    seed: number
-    t: number
-  }
+  racks: PixelRack[],
+  selectedIndex: number | null | undefined,
+  accent: string,
+  t: number
 ) {
-  const { wx, wy, wallSide, status, loadPct, seed, t } = opts
+  // 光圈属于地板层，选中机柜和相邻机柜都要遮住它。
+  const selected = selectedIndex == null
+    ? undefined
+    : racks.find((rack) => rack.serverIndex === selectedIndex)
+  if (selected) {
+    ctx.save()
+    ctx.strokeStyle = accent
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.ellipse(selected.wx, selected.wy + 2, 22, 11, 0, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  for (const rack of racks) drawPixelServerRack(ctx, rack, t)
+}
+
+function drawPixelServerRack(
+  ctx: CanvasRenderingContext2D,
+  rack: PixelRack,
+  t: number
+) {
+  const { wx, wy, wallSide, status, loadPct, serverIndex: seed } = rack
   const rw = 16
   const rh = 8
   const h = 44
